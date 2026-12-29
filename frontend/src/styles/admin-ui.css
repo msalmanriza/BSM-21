@@ -1,0 +1,43 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap");
+
+.admin-ui {
+  font-family: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+}
+
+.admin-hero-gradient {
+  background: linear-gradient(135deg, #14532d 0%, #1b5e20 55%, #22762b 100%);
+}
+
+.admin-striped-bar {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #e5e7eb,
+    #e5e7eb 5px,
+    #f3f4f6 5px,
+    #f3f4f6 10px
+  );
+}
+
+.admin-soft-shadow {
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04);
+}
+
+.admin-card-shadow {
+  box-shadow:
+    0 1px 3px rgba(15, 23, 42, 0.04),
+    0 8px 24px rgba(15, 23, 42, 0.03);
+}
+
+.admin-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.admin-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.admin-scrollbar::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+}

@@ -1,0 +1,46 @@
+# Environment / secrets
+.env
+.env.local
+.env.development
+.env.production
+backend/.env
+backend/.env.local
+frontend/.env
+frontend/.env.local
+frontend/.env.development
+frontend/.env.production
+!.env.example
+!backend/.env.example
+!frontend/.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+backend/venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / frontend build
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+*.local
+
+# Runtime uploads & generated reports (bisa berisi data pribadi)
+backend/uploads/*
+!backend/uploads/.gitkeep
+backend/laporan_*.pdf
+backend/laporan_*.xlsx
+*.log
+
+# Editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
