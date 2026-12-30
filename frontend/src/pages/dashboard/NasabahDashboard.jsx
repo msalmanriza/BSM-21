@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+import axios from 'axios'
 import {
   Box,
   Cylinder,
@@ -10,35 +12,140 @@ import {
   Wine,
 } from 'lucide-react'
 import DashboardLayout from '../../layouts/DashboardLayout'
+import { useAuth } from '../../hooks/useAuth'
+import { API_BASE_URL } from '../../services/auth'
 import '../../styles/admin-ui.css'
 
-const recentTransactions = [
-  { date: '12 Januari 2026', waste: 'Botol Plastik', weight: '5 Kg', total: 'Rp 15.000' },
-  { date: '20 Februari 2026', waste: 'Kardus', weight: '8 Kg', total: 'Rp 20.000' },
-  { date: '15 Maret 2026', waste: 'Kertas', weight: '6 Kg', total: 'Rp 9.000' },
+const MONTH_LABELS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
 ]
 
-const monthlyWasteData = [
-  { month: 'Jan', total: 35 },
-  { month: 'Feb', total: 48 },
-  { month: 'Mar', total: 42 },
-  { month: 'Apr', total: 55 },
-  { month: 'Mei', total: 60 },
-  { month: 'Jun', total: 72 },
-  { month: 'Jul', total: 68 },
-  { month: 'Agu', total: 80 },
-  { month: 'Sep', total: 76 },
-  { month: 'Okt', total: 88 },
-  { month: 'Nov', total: 90 },
-  { month: 'Des', total: 105 },
-]
+function toNumber(value) {
+  const numericValue = Number(value)
+  return Number.isFinite(numericValue) ? numericValue : 0
+}
 
-const wasteCategoryData = [
-  { name: 'Plastik', value: 45 },
-  { name: 'Kardus', value: 25 },
-  { name: 'Kertas', value: 20 },
-  { name: 'Kaleng', value: 10 },
-]
+function roundWeight(value) {
+  return Math.round(toNumber(value) * 100) / 100
+}
+
+function formatRupiah(value) {
+  const amount = Math.max(0, toNumber(value))
+  return `Rp ${amount.toLocaleString('id-ID', { maximumFractionDigits: 0 })}`
+}
+
+function formatWeight(value) {
+  const weight = Math.max(0, toNumber(value))
+  return `${weight.toLocaleString('id-ID', { maximumFractionDigits: 2 })} Kg`
+}
+
+function formatDate(value) {
+  if (!value) return '-'
+
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return String(value)
+
+  return parsed.toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
+}
+
+function getDashboardErrorMessage(error) {
+  const data = error?.response?.data
+  const detail = data?.detail ?? data?.message
+
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map((item) => (typeof item === 'string' ? item : item?.msg))
+      .filter(Boolean)
+    if (messages.length > 0) return messages.join(', ')
+  }
+
+  if (typeof detail === 'string' && detail.trim()) return detail.trim()
+  if (!error?.response) {
+    return 'Tidak dapat terhubung ke server. Silakan coba lagi.'
+  }
+  if (error.response.status === 401) {
+    return 'Sesi kamu telah berakhir. Silakan login kembali.'
+  }
+  if (error.response.status === 403) {
+    return 'Kamu tidak memiliki akses ke data transaksi ini.'
+  }
+  return 'Gagal memuat data dashboard. Silakan coba lagi.'
+}
+
+function buildMonthlyWasteData(transactions) {
+  if (!Array.isArray(transactions) || transactions.length === 0) return []
+
+  const totals = new Array(MONTH_LABELS.length).fill(0)
+
+  transactions.forEach((transaction) => {
+    const createdAt = transaction?.created_at
+    if (!createdAt) return
+
+    const date = new Date(createdAt)
+    if (Number.isNaN(date.getTime())) return
+
+    totals[date.getMonth()] += toNumber(transaction?.total_weight)
+  })
+
+  return MONTH_LABELS.map((month, index) => ({
+    month,
+    total: roundWeight(totals[index]),
+  }))
+}
+
+function buildWasteCategoryData(transactions) {
+  if (!Array.isArray(transactions) || transactions.length === 0) return []
+
+  const totals = new Map()
+
+  transactions.forEach((transaction) => {
+    const items = Array.isArray(transaction?.items) ? transaction.items : []
+
+    items.forEach((item) => {
+      const name = String(item?.waste_name || '').trim() || 'Lainnya'
+      const weight = toNumber(item?.weight)
+      totals.set(name, (totals.get(name) || 0) + weight)
+    })
+  })
+
+  return Array.from(totals.entries())
+    .map(([name, value]) => ({ name, value: roundWeight(value) }))
+    .sort((a, b) => b.value - a.value)
+}
+
+function buildRecentTransactions(transactions) {
+  if (!Array.isArray(transactions) || transactions.length === 0) return []
+
+  return transactions.slice(0, 5).map((transaction) => {
+    const items = Array.isArray(transaction?.items) ? transaction.items : []
+    const wasteNames = items
+      .map((item) => String(item?.waste_name || '').trim())
+      .filter(Boolean)
+
+    return {
+      id: transaction?.id,
+      date: formatDate(transaction?.created_at),
+      waste: wasteNames.length > 0 ? wasteNames.join(', ') : '-',
+      weight: formatWeight(transaction?.total_weight),
+      total: formatRupiah(transaction?.total_amount),
+    }
+  })
+}
 
 function getWasteIcon(name = '') {
   const normalized = String(name).toLowerCase()
@@ -148,6 +255,66 @@ function CapsuleBarChart({ items, maxWeight, compact = false }) {
 }
 
 function NasabahDashboard() {
+  const { user, token } = useAuth()
+  const [transactions, setTransactions] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+
+    const loadTransactions = async () => {
+      if (!token) {
+        if (!cancelled) {
+          setTransactions([])
+          setLoading(false)
+        }
+        return
+      }
+
+      setLoading(true)
+      setError('')
+      setTransactions([])
+
+      try {
+        const response = await axios.get(`${API_BASE_URL}/transactions/`, {
+          headers: { Authorization: `Bearer ${token}` },
+          timeout: 15000,
+        })
+        const list = response?.data?.data
+
+        if (!cancelled) {
+          setTransactions(Array.isArray(list) ? list : [])
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setTransactions([])
+          setError(getDashboardErrorMessage(err))
+        }
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+
+    loadTransactions()
+
+    return () => {
+      cancelled = true
+    }
+  }, [token, reloadKey])
+
+  const displayName = String(user?.name || '').trim() || 'Nasabah'
+  const firstName = displayName.split(/\s+/)[0] || displayName
+  const totalBalance = transactions.reduce(
+    (sum, item) => sum + toNumber(item?.total_amount),
+    0,
+  )
+  const totalTransactions = transactions.length
+  const recentTransactions = buildRecentTransactions(transactions)
+  const monthlyWasteData = buildMonthlyWasteData(transactions)
+  const wasteCategoryData = buildWasteCategoryData(transactions)
+
   const monthlyChartItems = monthlyWasteData.map((item) => ({
     key: item.month,
     label: item.month,
@@ -172,19 +339,35 @@ function NasabahDashboard() {
     <DashboardLayout>
       <div className="mb-6 rounded-3xl bg-linear-to-br from-[#14532D] via-[#1B5E20] to-[#22762B] p-6 text-white shadow-[0_1px_3px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.03)]">
         <p className="text-sm font-medium text-[#DCFCE7]">Selamat Datang,</p>
-        <h1 className="mt-1 text-2xl font-extrabold tracking-tight">Salman Pahlevi</h1>
+        <h1 className="mt-1 text-2xl font-extrabold tracking-tight">{displayName}</h1>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#DCFCE7]">
           Pantau saldo tabungan sampah, riwayat transaksi, dan informasi
           pencairan tahunan Bank Sampah Manyar 21.
         </p>
       </div>
 
+      {error && (
+        <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 sm:flex-row sm:items-center sm:justify-between">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setReloadKey((value) => value + 1)}
+            disabled={loading}
+            className="shrink-0 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      )}
+
       <div className="grid gap-6 md:grid-cols-2">
         <div className="rounded-3xl bg-linear-to-br from-[#14532D] via-[#1B5E20] to-[#22762B] p-6 text-white shadow-[0_1px_3px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.03)]">
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm font-medium text-[#DCFCE7]">Total Saldo</p>
-              <h3 className="mt-2 text-3xl font-extrabold tracking-tight text-white">Rp 125.000</h3>
+              <h3 className="mt-2 text-3xl font-extrabold tracking-tight text-white">
+                {loading ? 'Memuat...' : formatRupiah(totalBalance)}
+              </h3>
             </div>
             <div className="flex h-14 w-14 items-center justify-center rounded-full bg-white/95 text-[#14532D] shadow-sm">
               <Wallet className="h-6 w-6" />
@@ -196,7 +379,9 @@ function NasabahDashboard() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-sm font-medium text-slate-500">Total Transaksi</p>
-              <h3 className="mt-2 text-3xl font-extrabold tracking-tight text-[#14532D]">24</h3>
+              <h3 className="mt-2 text-3xl font-extrabold tracking-tight text-[#14532D]">
+                {loading ? 'Memuat...' : totalTransactions}
+              </h3>
             </div>
             <div className="flex h-14 w-14 items-center justify-center rounded-full border border-[#BBF7D0] bg-[#DCFCE7] text-[#14532D]">
               <Recycle className="h-6 w-6" />
@@ -210,7 +395,7 @@ function NasabahDashboard() {
           <h2 className="text-xl font-bold tracking-tight text-slate-900">Statistik Bank Sampah</h2>
           <p className="mt-1 text-sm text-slate-500">
             Catatan aktivitas menabung sampah kamu selama 12 bulan terakhir.
-            Semangat terus menimbang sampahnya, Salman 😊
+            Semangat terus menimbang sampahnya, {firstName} 😊
           </p>
         </div>
 
@@ -242,7 +427,11 @@ function NasabahDashboard() {
               </div>
             </div>
 
-            {monthlyChartItems.length === 0 ? (
+            {loading ? (
+              <div className="flex h-[240px] items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white/60 px-4 text-center text-sm text-slate-500">
+                Memuat data setoran sampah...
+              </div>
+            ) : monthlyChartItems.length === 0 ? (
               <div className="flex h-[240px] items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white/60 px-4 text-center text-sm text-slate-500">
                 Belum ada data setoran sampah (0 Kg).
               </div>
@@ -274,7 +463,11 @@ function NasabahDashboard() {
               </span>
             </div>
 
-            {wasteSummaryItems.length === 0 ? (
+            {loading ? (
+              <div className="flex flex-1 items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white/60 px-4 py-8 text-center text-sm text-slate-500">
+                Memuat ringkasan berat sampah...
+              </div>
+            ) : wasteSummaryItems.length === 0 ? (
               <div className="flex flex-1 items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white/60 px-4 py-8 text-center text-sm text-slate-500">
                 Belum ada ringkasan berat sampah.
               </div>
@@ -346,21 +539,34 @@ function NasabahDashboard() {
         </div>
 
         <div className="space-y-4">
-          {recentTransactions.map((item, index) => (
-            <div
-              key={index}
-              className="flex items-center justify-between rounded-2xl border border-[#E2E8F0] bg-white p-4 transition hover:border-[#BBF7D0] hover:bg-[#F0FDF4]"
-            >
-              <div>
-                <p className="font-semibold text-slate-900">{item.waste}</p>
-                <p className="mt-1 text-sm text-slate-500">
-                  {item.date} • {item.weight}
-                </p>
-              </div>
-
-              <p className="font-bold text-[#14532D]">{item.total}</p>
+          {loading ? (
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">
+              Memuat transaksi terbaru...
             </div>
-          ))}
+          ) : recentTransactions.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center">
+              <p className="text-sm font-semibold text-slate-700">Belum ada transaksi</p>
+              <p className="mt-1 text-sm text-slate-500">
+                Transaksi setor sampah kamu akan tampil di sini.
+              </p>
+            </div>
+          ) : (
+            recentTransactions.map((item, index) => (
+              <div
+                key={item.id ?? index}
+                className="flex items-center justify-between rounded-2xl border border-[#E2E8F0] bg-white p-4 transition hover:border-[#BBF7D0] hover:bg-[#F0FDF4]"
+              >
+                <div>
+                  <p className="font-semibold text-slate-900">{item.waste}</p>
+                  <p className="mt-1 text-sm text-slate-500">
+                    {item.date} • {item.weight}
+                  </p>
+                </div>
+
+                <p className="font-bold text-[#14532D]">{item.total}</p>
+              </div>
+            ))
+          )}
         </div>
       </div>
     </DashboardLayout>
